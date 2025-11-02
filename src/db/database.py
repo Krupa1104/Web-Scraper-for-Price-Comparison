@@ -3,11 +3,11 @@ from typing import Optional
 from datetime import datetime, timezone
 import threading
 
-_lock = threading.Lock()
+lock = threading.Lock()
 
 class InMemoryDB:
     def __init__(self):
-        # store by URL -> record
+        # Store by URL -> record
         self._by_url = {}
 
     def get_by_url(self, url: str) -> Optional[dict]:
@@ -15,6 +15,7 @@ class InMemoryDB:
 
     def insert_product(self, product_id: str, url: str, source: str) -> dict:
         with _lock:
+            # Use timezone-aware UTC datetime
             now = datetime.now(timezone.utc)
             rec = {
                 "product_id": product_id,
@@ -25,5 +26,5 @@ class InMemoryDB:
             self._by_url[url] = rec
             return rec
 
-# single shared DB instance
+# Single shared DB instance
 db = InMemoryDB()
