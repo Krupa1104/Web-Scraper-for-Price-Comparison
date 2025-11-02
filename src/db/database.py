@@ -1,14 +1,13 @@
-# Lightweight in-memory DB adapter for development/testing.
-# Swap this for a real DB (Postgres) later.
+# src/db/database.py
 from typing import Optional
-from datetime import datetime
+from datetime import datetime, timezone
 import threading
 
-_lock = threading.Lock()
+lock = threading.Lock()
 
 class InMemoryDB:
     def __init__(self):
-        # store by URL -> record
+        # Store by URL -> record
         self._by_url = {}
 
     def get_by_url(self, url: str) -> Optional[dict]:
@@ -16,7 +15,8 @@ class InMemoryDB:
 
     def insert_product(self, product_id: str, url: str, source: str) -> dict:
         with _lock:
-            now = datetime.utcnow()
+            # Use timezone-aware UTC datetime
+            now = datetime.now(timezone.utc)
             rec = {
                 "product_id": product_id,
                 "url": url,
@@ -26,5 +26,5 @@ class InMemoryDB:
             self._by_url[url] = rec
             return rec
 
-# Single DB instance for this module
+# Single shared DB instance
 db = InMemoryDB()
