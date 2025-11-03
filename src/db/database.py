@@ -3,7 +3,7 @@ from typing import Optional
 from datetime import datetime, timezone
 import threading
 
-lock = threading.Lock()
+_lock = threading.Lock()
 
 class InMemoryDB:
     def __init__(self):
