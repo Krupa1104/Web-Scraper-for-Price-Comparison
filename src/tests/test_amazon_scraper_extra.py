@@ -1,6 +1,6 @@
 # tests/test_amazon_scraper_extra.py
 import pytest
-from src import amazon_scraper as amz
+from src.scraper import amazon_scraper as amz
 
 # -------------------------------
 # Tests for _extract_price_and_currency_from_text edge cases
