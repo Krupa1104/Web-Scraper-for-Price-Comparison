@@ -1,18 +1,12 @@
-import os, sys
-from flask import Flask
+# src/main.py
+from fastapi import FastAPI
+from src.api.register_api import app as register_app
+from src.api.compare_api import router as compare_router
 
-# --- FIX: allow absolute imports even when running as module ---
-sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-
-from api.compare_api import bp as compare_bp
-
-
-def create_app():
-    app = Flask(__name__)
-    app.register_blueprint(compare_bp)
-    return app
-
+# Create a single FastAPI instance
+app = register_app
+app.include_router(compare_router)
 
 if __name__ == "__main__":
-    app = create_app()
-    app.run(debug=True)
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000, reload=True)
