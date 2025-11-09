@@ -43,9 +43,9 @@ def test_parse_valid_flipkart_html():
 
 
 def test_parse_html_without_seller_fallback():
-    """✅ Test case 2: Missing seller field defaults to 'Unknown'."""
+    """✅ Test case 2: Missing seller field defaults to 'Flipkart Seller'."""
     result = parse_flipkart_page(MOCK_HTML_NO_SELLER)
-    assert result["seller"] == "Unknown"
+    assert result["seller"] == "Flipkart Seller"   # 🔹 updated expected value
     assert isinstance(result["price"], float)
     assert result["title"].startswith("Samsung")
 

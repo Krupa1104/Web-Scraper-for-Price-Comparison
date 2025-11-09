@@ -4,6 +4,7 @@ Amazon Scraper – updated for 2025 layouts.
 Extracts title, price, currency, and seller.
 """
 
+import re
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime
@@ -41,7 +42,7 @@ def parse_amazon_page(html: str) -> dict:
     title = soup.find(id="productTitle") or soup.find("span", {"id": "title"})
     title_text = title.get_text(strip=True) if title else None
 
-    # Price (updated selectors)
+    # Price
     price = (
         soup.find("span", {"class": "a-price-whole"})
         or soup.find("span", {"class": "a-offscreen"})
@@ -89,3 +90,33 @@ def scrape_amazon(url: str) -> dict:
     except Exception as e:
         print(f"[ERROR] Amazon scraper failed: {e}")
         return {"source": "amazon", "price": None, "error": str(e), "timestamp": datetime.utcnow().isoformat()}
+
+
+# ---------------------------------------------------------------------------
+# 🧩 Legacy helper functions (for test compatibility with Sprint 1)
+# ---------------------------------------------------------------------------
+
+def _extract_price_and_currency_from_text(text):
+    """Legacy helper for unit tests."""
+    if not text:
+        return None, None
+    text = text.strip()
+    m = re.search(r'([₹€£$¥])\s*([0-9\.,]+)', text)
+    if m:
+        symbol_map = {"₹": "INR", "€": "EUR", "£": "GBP", "$": "USD", "¥": "JPY"}
+        return float(m.group(2).replace(",", "")), symbol_map.get(m.group(1), "INR")
+    m2 = re.search(r'([0-9\.,]+)\s*(USD|INR|EUR|GBP|JPY)', text, re.I)
+    if m2:
+        return float(m2.group(1).replace(",", "")), m2.group(2).upper()
+    m3 = re.search(r'([0-9\.,]+)', text)
+    if m3:
+        return float(m3.group(1).replace(",", "")), None
+    return None, None
+
+
+def _clean_text(x):
+    """Simple whitespace cleaner."""
+    if not x:
+        return None
+    cleaned = " ".join(x.strip().split())
+    return cleaned if cleaned else None
