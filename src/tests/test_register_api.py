@@ -53,3 +53,13 @@ def test_register_duplicate_url():
     r2 = client.post("/v1/product", json=payload)
     assert r2.status_code == 409
     assert r2.json()["detail"] == "Product already registered"
+
+def test_register_without_source():
+    """✅ Source is optional — API should handle missing field gracefully."""
+    payload = {"url": "https://www.example.com/item/optional-source"}
+    resp = client.post("/v1/product", json=payload)
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["status"] == "registered"
+    assert "source" in data
