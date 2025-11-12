@@ -42,3 +42,12 @@ def test_scrape_amazon_mock(monkeypatch):
     res = amz.scrape_amazon("https://amazon.in/item/mock123")
     assert res["price"] == 999.0
     assert "title" in res
+
+def test_parse_amazon_page_missing_price_raises():
+    html = """
+    <html><span id='productTitle'>Sample Product</span></html>
+    """
+    with pytest.raises(Exception):
+        amz.parse_amazon_page(html)
+
+
