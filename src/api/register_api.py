@@ -26,7 +26,7 @@ def home_page():
         </style>
       </head>
       <body>
-        <h1>🧠 Web Scraper for Price Comparison</h1>
+        <h1>     Web Scraper for Price Comparison</h1>
         <h3>Ctrl Freaks | PES University</h3>
         <p>This backend lets you register products and compare live prices across e-commerce sites.</p>
         <a href="/frontend">Launch Demo</a>

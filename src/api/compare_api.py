@@ -95,5 +95,5 @@ def compare_prices(
         "generated_at": datetime.utcnow().isoformat(),
     }
 
-    print(f"[INFO] ✅ Comparison done for {product_url}")
+    print(f"[INFO]  Comparison done for {product_url}")
     return response
