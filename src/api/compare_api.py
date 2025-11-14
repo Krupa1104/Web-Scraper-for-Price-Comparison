@@ -1,9 +1,9 @@
-# src/api/compare_api.py
 from fastapi import APIRouter, HTTPException, Query
 from datetime import datetime
 from src.scraper.amazon_scraper import scrape_amazon
 from src.scraper.flipkart_scraper import scrape_flipkart
 from src.db.database import db_client
+from src.normalizer import convert_currency, normalize_units, remove_duplicates
 
 router = APIRouter(prefix="/v1", tags=["Compare API"])
 
@@ -12,13 +12,7 @@ def compare_prices(
     product_id: str = Query(None, description="Product ID (registered)"),
     url: str = Query(None, description="Optional direct product URL"),
 ):
-    """
-    Compare prices between Amazon and Flipkart.
-    If the product exists in DB from both sites, show both prices.
-    Otherwise, scrape the given URL only.
-    """
-
-    # Step 1: Resolve product URL
+    # Existing logic for URL resolution and scraping
     product_url = None
     if product_id:
         record = db_client["products"].find_one({"product_id": product_id})
@@ -29,9 +23,6 @@ def compare_prices(
     if not product_url:
         raise HTTPException(status_code=400, detail="Provide a valid product_id or URL.")
 
-    print(f"[INFO] 🔍 Comparing for: {product_url}")
-
-    # Step 2: Detect which site
     if "amazon." in product_url:
         base_site = "amazon"
         base_data = scrape_amazon(product_url)
@@ -47,13 +38,12 @@ def compare_prices(
     results = [
         {
             "source": base_site,
-            "price": float(base_data["price"]),
+            "price": base_data["price"],  # Keep raw price initially
             "title": base_data.get("title"),
             "timestamp": datetime.utcnow().isoformat()
         }
     ]
 
-    # Step 3: Try fetching price from the other site (if exists in DB)
     other_site = "flipkart" if base_site == "amazon" else "amazon"
     other_record = db_client["products"].find_one({"source": other_site})
 
@@ -67,14 +57,24 @@ def compare_prices(
             if other_data and other_data.get("price"):
                 results.append({
                     "source": other_site,
-                    "price": float(other_data["price"]),
+                    "price": other_data["price"],
                     "title": other_data.get("title"),
                     "timestamp": datetime.utcnow().isoformat()
                 })
         except Exception as e:
             print(f"[ERROR] Failed to scrape {other_site}: {e}")
 
-    valid_prices = [r["price"] for r in results if r["price"]]
+    # --- Normalize prices and units before calculations ---
+    for prod in results:
+        prod['price'] = convert_currency(str(prod.get('price', '')), to_currency='USD')
+        # If you have units (e.g., weight), normalize here, for example:
+        # if 'weight' in prod:
+        #     prod['weight'] = normalize_units(prod['weight'])
+
+    # Deduplicate results just in case (will not harm even few items)
+    unique_results = remove_duplicates(results)
+
+    valid_prices = [float(r["price"].replace('$', '')) for r in unique_results if r["price"]]
     if not valid_prices:
         raise HTTPException(status_code=500, detail="No valid prices fetched from scrapers.")
 
@@ -82,12 +82,12 @@ def compare_prices(
     max_price = max(valid_prices)
     avg_price = round(sum(valid_prices) / len(valid_prices), 2)
     cheapest_source = min(
-        (r for r in results if r["price"]),
-        key=lambda r: r["price"]
+        (r for r in unique_results if r["price"]),
+        key=lambda r: float(r["price"].replace('$', ''))
     )["source"]
 
     response = {
-        "results": results,
+        "results": unique_results,
         "min_price": min_price,
         "max_price": max_price,
         "avg_price": avg_price,
@@ -95,5 +95,4 @@ def compare_prices(
         "generated_at": datetime.utcnow().isoformat(),
     }
 
-    print(f"[INFO]  Comparison done for {product_url}")
     return response
