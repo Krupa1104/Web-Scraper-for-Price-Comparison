@@ -3,15 +3,17 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.responses import HTMLResponse
 from src.models.product_model import ProductCreate, ProductResponse
 from src.db.database import get_by_url, insert_product
-from src.api.compare_api import router as compare_router
 import uuid
 
-app = FastAPI(title="Ctrl Freaks - PriceCompare API")
-app.include_router(compare_router)  # ✅ includes /v1/compare routes
+from src.api.compare_api import router as compare_router
 
-# --------------------------------------------------------------------
-# Landing Page
-# --------------------------------------------------------------------
+app = FastAPI(title="Ctrl Freaks - PriceCompare API")
+
+# Register compare API with version prefixes
+app.include_router(compare_router, prefix="/v1")
+app.include_router(compare_router, prefix="/api")
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home_page():
     return """
@@ -19,52 +21,48 @@ def home_page():
       <head>
         <title>Ctrl Freaks - PriceCompare</title>
         <style>
-          body { font-family: 'Segoe UI', sans-serif; text-align: center; margin-top: 70px; background-color:#f7f9fb; color:#333; }
-          a { display:inline-block; margin:12px; padding:12px 22px; text-decoration:none;
-              background:#0078D7; color:white; border-radius:6px; transition:0.2s; }
+          body { font-family: 'Segoe UI'; text-align:center; margin-top:70px; background:#f7f9fb; }
+          a { padding:12px 22px; background:#0078D7; color:white; border-radius:6px; text-decoration:none; }
           a:hover { background:#005fa3; }
         </style>
       </head>
       <body>
-        <h1>     Web Scraper for Price Comparison</h1>
+        <h1>Web Scraper for Price Comparison</h1>
         <h3>Ctrl Freaks | PES University</h3>
-        <p>This backend lets you register products and compare live prices across e-commerce sites.</p>
         <a href="/frontend">Launch Demo</a>
         <a href="/docs">Swagger Docs</a>
-        <a href="/redoc">ReDoc</a>
       </body>
     </html>
     """
 
-# --------------------------------------------------------------------
-# Product Registration Endpoint
-# --------------------------------------------------------------------
-@app.post("/v1/product", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
+
+@app.post(
+    "/v1/product",
+    response_model=ProductResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def register_product(payload: ProductCreate):
-    """Register product URL (avoids duplicates)."""
     url_str = str(payload.url)
+
     existing = get_by_url(url_str)
     if existing:
         raise HTTPException(status_code=409, detail="Product already registered")
 
     product_id = "p_" + uuid.uuid4().hex[:12]
     rec = insert_product(product_id=product_id, url=url_str, source=payload.source or "")
-    print(f"[INFO] ✅ Registered product {url_str} ({product_id})")
+    print(f"[INFO] Registered product {url_str} ({product_id})")
 
     return {
         "productId": rec["product_id"],
         "status": "registered",
         "title": None,
-        "source": rec["source"]
+        "source": rec["source"],
     }
 
-# --------------------------------------------------------------------
-# Frontend Page — Register + Compare
-# --------------------------------------------------------------------
+
 @app.get("/frontend", response_class=HTMLResponse, include_in_schema=False)
 def frontend_page():
-    return """
-    <html>
+    return """<html>
       <head>
         <title>Ctrl Freaks - PriceCompare</title>
         <style>
@@ -102,18 +100,23 @@ def frontend_page():
             try {
               const regResp = await fetch('/v1/product', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'x-api-key': 'ctrlfreaks123'
+                },
                 body: JSON.stringify(payload)
               });
+
               const regData = await regResp.json();
 
               let productId = regData.productId;
               if (regResp.status === 409)
-                  document.getElementById('output').innerHTML = '<p>⚠️ Already registered. Fetching latest prices...</p>';
+                  document.getElementById('output').innerHTML = '<p>⚠ Already registered. Fetching latest prices...</p>';
               else
                   document.getElementById('output').innerHTML = '<p>✅ Registered! Fetching live prices...</p>';
 
               await comparePrices(productId, url);
+
             } catch (err) {
               document.getElementById('output').innerHTML = '<p style="color:red;">Error: ' + err + '</p>';
             }
@@ -121,7 +124,14 @@ def frontend_page():
 
           async function comparePrices(productId, url) {
             try {
-              const response = await fetch(`/v1/compare?product_id=${productId}&url=${encodeURIComponent(url)}`);
+              const response = await fetch(
+                `/v1/compare?product_id=${productId}&url=${encodeURIComponent(url)}`,
+                {
+                  method: "GET",
+                  headers: { "x-api-key": "ctrlfreaks123" }
+                }
+              );
+
               const data = await response.json();
 
               if (data.detail) {
@@ -151,5 +161,4 @@ def frontend_page():
           }
         </script>
       </body>
-    </html>
-    """
+    </html>"""
