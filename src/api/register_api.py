@@ -36,11 +36,7 @@ def home_page():
     """
 
 
-@app.post(
-    "/v1/product",
-    response_model=ProductResponse,
-    status_code=status.HTTP_201_CREATED,
-)
+@app.post("/v1/product", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 def register_product(payload: ProductCreate):
     url_str = str(payload.url)
 
@@ -48,15 +44,22 @@ def register_product(payload: ProductCreate):
     if existing:
         raise HTTPException(status_code=409, detail="Product already registered")
 
+    # ⭐ AUTO-DETECT SOURCE
+    if "amazon." in url_str:
+        src = "amazon"
+    elif "flipkart." in url_str:
+        src = "flipkart"
+    else:
+        src = ""
+
     product_id = "p_" + uuid.uuid4().hex[:12]
-    rec = insert_product(product_id=product_id, url=url_str, source=payload.source or "")
-    print(f"[INFO] Registered product {url_str} ({product_id})")
+    rec = insert_product(product_id=product_id, url=url_str, source=src)
 
     return {
         "productId": rec["product_id"],
         "status": "registered",
         "title": None,
-        "source": rec["source"],
+        "source": src,
     }
 
 
@@ -94,7 +97,10 @@ def frontend_page():
             const url = document.getElementById('urlInput').value.trim();
             if (!url) { alert('Please enter a product URL'); return; }
 
-            const payload = { url: url, source: 'flipkart' };
+            let src = url.includes("amazon.") ? "amazon" :
+              url.includes("flipkart.") ? "flipkart" : "";
+
+            const payload = { url: url, source: src };
             document.getElementById('output').innerHTML = '<p>⏳ Registering product...</p>';
 
             try {
