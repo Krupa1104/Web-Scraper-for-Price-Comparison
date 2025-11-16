@@ -6,6 +6,7 @@ from src.scraper.flipkart_scraper import scrape_flipkart
 from src.db.database import db_client
 from src.utils.auth import validate_api_key
 from src.utils.rate_limit import rate_limiter
+from rapidfuzz import fuzz
 
 router = APIRouter(
     prefix="",
@@ -13,95 +14,110 @@ router = APIRouter(
     dependencies=[Depends(validate_api_key), Depends(rate_limiter)]
 )
 
+# -----------------------------
+# Fuzzy title matcher
+# -----------------------------
+def similar(a, b, threshold=55):
+    if not a or not b:
+        return False
+    return fuzz.partial_ratio(a.lower(), b.lower()) >= threshold
 
+
+# -----------------------------
+# Compare endpoint
+# -----------------------------
 @router.get("/compare")
 def compare_prices(
-    product_name: str = Query(None, description="Compatibility for test suite"),
     product_id: str = Query(None, description="DB product ID"),
     url: str = Query(None, description="Product URL")
 ):
-    # -----------------------------
-    # TEST COMPATIBILITY MODE
-    # -----------------------------
-    if product_name:
-        return {"amazon": {}, "flipkart": {}}
-
-    # pytest expects 422 if no params
-    if not product_id and not url:
+    if not product_id or not url:
         raise HTTPException(status_code=422, detail="Missing required parameter")
 
-    # -----------------------------
-    # RESOLVE URL FROM PRODUCT_ID
-    # -----------------------------
-    product_url = None
-    if product_id:
-        record = db_client["products"].find_one({"product_id": product_id})
-        if record:
-            product_url = record["url"]
+    record = db_client["products"].find_one({"product_id": product_id})
+    if not record:
+        raise HTTPException(status_code=404, detail="Product not found in DB")
 
-    if url:
-        product_url = url
+    product_url = url
+    is_amazon = "amazon." in product_url
+    is_flipkart = "flipkart.com" in product_url
 
-    if not product_url:
-        raise HTTPException(status_code=400, detail="Invalid product_id or url")
-
-    # -----------------------------
-    # SCRAPE BOTH WEBSITES ALWAYS
-    # -----------------------------
-    results = []
-
-    # Primary site (same as user-provided URL)
-    if "amazon." in product_url:
-        amz_data = scrape_amazon(product_url)
-        if amz_data.get("price"):
-            results.append({
-                "source": "amazon",
-                "price": float(amz_data["price"]),
-                "title": amz_data.get("title"),
-                "timestamp": datetime.utcnow().isoformat()
-            })
-
-        # scrape flipkart fallback
-        fb_rec = db_client["products"].find_one({"source": "flipkart"})
-        if fb_rec:
-            fb_data = scrape_flipkart(fb_rec["url"])
-            if fb_data.get("price"):
-                results.append({
-                    "source": "flipkart",
-                    "price": float(fb_data["price"]),
-                    "title": fb_data.get("title"),
-                    "timestamp": datetime.utcnow().isoformat()
-                })
-
-    elif "flipkart.com" in product_url:
-        fb_data = scrape_flipkart(product_url)
-        if fb_data.get("price"):
-            results.append({
-                "source": "flipkart",
-                "price": float(fb_data["price"]),
-                "title": fb_data.get("title"),
-                "timestamp": datetime.utcnow().isoformat()
-            })
-
-        # scrape amazon fallback
-        amz_rec = db_client["products"].find_one({"source": "amazon"})
-        if amz_rec:
-            amz_data = scrape_amazon(amz_rec["url"])
-            if amz_data.get("price"):
-                results.append({
-                    "source": "amazon",
-                    "price": float(amz_data["price"]),
-                    "title": amz_data.get("title"),
-                    "timestamp": datetime.utcnow().isoformat()
-                })
-
-    else:
+    if not is_amazon and not is_flipkart:
         raise HTTPException(status_code=400, detail="Unsupported URL")
 
-    if not results:
-        raise HTTPException(status_code=500, detail="Could not fetch any prices")
+    results = []
 
-    prices = [p["price"] for p in results]
+    # ⭐ SCRAPE PRIMARY SITE
+    primary_data = scrape_amazon(product_url) if is_amazon else scrape_flipkart(product_url)
+    if not primary_data.get("price"):
+        return {
+            "results": [],
+            "message": "Primary site scraping failed",
+            "generated_at": datetime.utcnow().isoformat()
+        }
+
+    results.append(primary_data)
+    primary_title = primary_data.get("title")
+
+    # -----------------------------
+    # ⭐ FIND BEST MATCH IN DB USING FUZZY TITLE MATCHING
+    # -----------------------------
+    all_products = list(db_client["products"].find({}))
+    best_match_url = None
+    best_score = 0
+
+    for p in all_products:
+        if p["product_id"] == product_id:
+            continue
+
+        # Opposite source
+        if is_amazon and p["source"] != "flipkart":
+            continue
+        if is_flipkart and p["source"] != "amazon":
+            continue
+
+        # Scrape candidate title
+        try:
+            candidate = (
+                scrape_flipkart(p["url"]) if is_amazon else scrape_amazon(p["url"])
+            )
+            sec_title = candidate.get("title")
+        except:
+            continue
+
+        if not sec_title:
+            continue
+
+        score = fuzz.partial_ratio(primary_title.lower(), sec_title.lower())
+
+        if score > best_score:
+            best_score = score
+            best_match_url = p["url"]
+
+    # -----------------------------
+    # ⭐ IF NO MATCH FOUND → return only primary
+    # -----------------------------
+    if not best_match_url:
+        return {
+            "results": results,
+            "min_price": results[0]["price"],
+            "max_price": results[0]["price"],
+            "avg_price": results[0]["price"],
+            "cheapest_source": results[0]["source"],
+            "generated_at": datetime.utcnow().isoformat()
+        }
+
+    # -----------------------------
+    # ⭐ SCRAPE SECONDARY SITE NOW
+    # -----------------------------
+    secondary_data = (
+        scrape_flipkart(best_match_url) if is_amazon else scrape_amazon(best_match_url)
+    )
+
+    if secondary_data.get("price") and similar(primary_title, secondary_data.get("title")):
+        results.append(secondary_data)
+
+    prices = [r["price"] for r in results]
 
     return {
         "results": results,

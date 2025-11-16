@@ -11,8 +11,6 @@ app = FastAPI(title="Ctrl Freaks - PriceCompare API")
 
 # Register compare API with version prefixes
 app.include_router(compare_router, prefix="/v1")
-app.include_router(compare_router, prefix="/api")
-
 
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home_page():
