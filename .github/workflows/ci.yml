@@ -1,16 +1,24 @@
 name: CI Pipeline
 
-on:
-  push:
-  pull_request:
+on: [push, pull_request]
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
+    services:
+      mongodb:
+        image: mongo:6.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd="mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Set up Python
         uses: actions/setup-python@v4
@@ -20,17 +28,11 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run tests with coverage
+      - name: Run tests
         run: pytest --maxfail=1 --disable-warnings --cov=src --cov-report=xml
 
       - name: Lint check
         run: pylint src --exit-zero
 
-      - name: Package deployment artifact
+      - name: Package artifact
         run: zip -r deploy.zip src/ README.md pytest.ini requirements.txt
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: price-compare-build
-          path: deploy.zip
