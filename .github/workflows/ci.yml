@@ -36,3 +36,9 @@ jobs:
 
       - name: Package artifact
         run: zip -r deploy.zip src/ README.md pytest.ini requirements.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-package
+          path: deploy.zip
