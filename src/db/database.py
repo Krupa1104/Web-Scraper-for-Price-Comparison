@@ -66,7 +66,7 @@ def get_by_url(url: str):
     return products_col.find_one({"url": url})
 
 
-def insert_product(product_id: str, url: str, source: str):
+def insert_product(product_id: str, url: str, source: str, title: str = None):
     """Insert a new product record."""
     now = datetime.now(timezone.utc)
     record = {
@@ -74,7 +74,8 @@ def insert_product(product_id: str, url: str, source: str):
         "product_id": product_id,
         "url": url,
         "source": source,
-        "created_at": now
+        "created_at": now,
+        "title": title
     }
     products_col.insert_one(record)
     return record
