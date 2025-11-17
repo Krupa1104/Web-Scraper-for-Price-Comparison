@@ -64,7 +64,6 @@ def get_db_connection():
     """Return DB reference."""
     return db_client
 
-
 # ==========================================================
 # PRODUCT OPERATIONS
 # ==========================================================
@@ -97,7 +96,6 @@ def get_product(product_id: str):
 def get_all_products():
     """Fetch all products."""
     return list(products_col.find())
-
 
 # ==========================================================
 # PRICE HISTORY OPERATIONS
