@@ -77,14 +77,20 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Wait for MongoDB to be ready
+      - name: Wait for MongoDB service (CI-safe)
         run: |
           echo "Waiting for MongoDB..."
-          for i in {1..20}; do
-            mongosh --eval "db.runCommand({ ping: 1 })" && break
-            echo "MongoDB not ready yet..."
+          for i in {1..40}; do
+            if mongosh --quiet --eval "db.runCommand({ ping: 1 })" > /dev/null 2>&1; then
+              echo "MongoDB is ready!"
+              exit 0
+            fi
+            echo "Not ready yet… ($i/40)"
             sleep 3
           done
+          echo "MongoDB failed to start"
+          exit 1
+
 
       - name: Run tests
         run: |
