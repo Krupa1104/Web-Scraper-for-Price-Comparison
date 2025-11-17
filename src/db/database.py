@@ -6,26 +6,46 @@ from bson.objectid import ObjectId
 import os
 
 # ==========================================================
-# DATABASE CONNECTION (COVERAGE-FRIENDLY)
+# 🔥 CI OVERRIDE (GitHub Actions)
 # ==========================================================
+# When TESTING=true → use GitHub Actions local MongoDB instantly
+if os.getenv("TESTING") == "true":
+    try:
+        client = MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=2000)
+        client.server_info()
+    except Exception as e:
+        raise RuntimeError(f"❌ CI MongoDB not reachable: {e}")
 
-try:
-    TESTING = os.getenv("TESTING") == "true"
-    URI = "mongodb://localhost:27017/" if TESTING else os.getenv(
+else:
+    # ==========================================================
+    # 🔥 MONGODB ATLAS CONNECTION (PRIMARY)
+    # ==========================================================
+
+    ATLAS_URI = os.getenv(
         "ATLAS_URI",
         "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net/price_compare_db?retryWrites=true&w=majority&appName=Cluster0"
     )
-    client = MongoClient(URI, serverSelectionTimeoutMS=5000)
-    client.server_info()
-except Exception as atlas_error:
+
+    DB_NAME = "price_compare_db"
+
     try:
-        # Local fallback
-        client = MongoClient("mongodb://127.0.0.1:27017/")
+        # Try connecting to Atlas
+        client = MongoClient(ATLAS_URI, serverSelectionTimeoutMS=5000)
         client.server_info()
-    except Exception as local_err:
-        raise RuntimeError(
-            f"❌ Cannot connect to MongoDB.\nAtlas error: {atlas_error}\nLocal error: {local_err}"
-        )
+    except Exception as atlas_error:
+
+        # ==========================================================
+        # ⚠ OPTIONAL LOCAL FALLBACK
+        # ==========================================================
+        LOCAL_URI = "mongodb://127.0.0.1:27017/"
+        try:
+            client = MongoClient(LOCAL_URI)
+            client.server_info()
+        except Exception as local_err:
+            raise RuntimeError(
+                f"❌ Cannot connect to Atlas or Local MongoDB.\n"
+                f"Atlas error: {atlas_error}\nLocal error: {local_err}"
+            )
 
 # ==========================================================
 # DATABASE + COLLECTIONS
@@ -34,6 +54,7 @@ except Exception as atlas_error:
 db_client = client["price_compare_db"]
 products_col = db_client["products"]
 price_history_col = db_client["price_history"]
+
 
 # ==========================================================
 # HELPERS
@@ -48,10 +69,9 @@ def get_db_connection():
 # ==========================================================
 
 def get_by_url(url: str):
-    """Return product by URL (prevents duplicates)."""
-    if not url:
-        return None
+    """Return product by URL (to prevent duplicate registration)."""
     return products_col.find_one({"url": url})
+
 
 def insert_product(product_id: str, url: str, source: str, title: str = None):
     """Insert a new product record."""
@@ -62,20 +82,20 @@ def insert_product(product_id: str, url: str, source: str, title: str = None):
         "url": url,
         "source": source,
         "created_at": now,
-        "title": title or "",
+        "title": title
     }
     products_col.insert_one(record)
     return record
 
+
 def get_product(product_id: str):
     """Fetch single product."""
-    if not product_id:
-        return None
     return products_col.find_one({"product_id": product_id})
+
 
 def get_all_products():
     """Fetch all products."""
-    return list(products_col.find())  # convert to list to cover iteration
+    return list(products_col.find())
 
 # ==========================================================
 # PRICE HISTORY OPERATIONS
@@ -83,8 +103,6 @@ def get_all_products():
 
 def insert_price_history(product_id: str, price: float):
     """Insert price history entry for a product."""
-    if price is None:
-        price = 0.0
     now = datetime.now(timezone.utc)
     record = {
         "_id": ObjectId(),
@@ -95,16 +113,14 @@ def insert_price_history(product_id: str, price: float):
     price_history_col.insert_one(record)
     return record
 
+
 def get_price_history(product_id: str, sort="desc", limit=10, offset=0):
     """Get price history for a product (paginated)."""
-    if not product_id:
-        return []
     sort_order = -1 if sort == "desc" else 1
-    cursor = (
+
+    return (
         price_history_col.find({"product_id": product_id})
         .sort("timestamp", sort_order)
         .skip(offset)
         .limit(limit)
     )
-    return list(cursor)  # ensure iteration is counted
-
