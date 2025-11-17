@@ -1,46 +1,45 @@
 # src/api/price_history_api.py
+
 from fastapi import APIRouter, Query, HTTPException
 from datetime import datetime
-from typing import List, Optional
-from src.db.database import get_db_connection
+from src.db.database import price_history_col
 
 router = APIRouter(prefix="/price-history", tags=["Price History"])
 
+
 @router.get("/")
 def get_price_history(
-    product_id: int = Query(..., description="Product ID to fetch price history for"),
-    page: int = Query(1, ge=1, description="Page number for pagination"),
-    limit: int = Query(10, ge=1, le=100, description="Number of records per page"),
-    sort: str = Query("desc", pattern="^(asc|desc)$", description="Sort order by timestamp"),
-
+    product_id: str = Query(..., description="Product ID to fetch price history for"),
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(10, ge=1, le=100, description="Items per page"),
+    sort: str = Query("desc", regex="^(asc|desc)$", description="Sort order"),
 ):
     """
-    Returns a paginated and sorted price history for a given product.
+    Returns paginated price history from MongoDB.
     """
+
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor(dictionary=True)
+        skip = (page - 1) * limit
+        sort_order = -1 if sort == "desc" else 1
 
-        offset = (page - 1) * limit
-        order_clause = "ASC" if sort.lower() == "asc" else "DESC"
+        cursor = (
+            price_history_col.find({"product_id": product_id})
+            .sort("timestamp", sort_order)
+            .skip(skip)
+            .limit(limit)
+        )
 
-        query = f"""
-            SELECT price, timestamp
-            FROM history
-            WHERE product_id = %s
-            ORDER BY timestamp {order_clause}
-            LIMIT %s OFFSET %s
-        """
+        results = []
+        for item in cursor:
+            results.append({
+                "price": float(item.get("price", 0)),
+                "timestamp": item.get("timestamp").isoformat()
+            })
 
-        cursor.execute(query, (product_id, limit, offset))
-        rows = cursor.fetchall()
-        cursor.close()
-        conn.close()
+        if not results:
+            raise HTTPException(status_code=404, detail="No price history found")
 
-        if not rows:
-            raise HTTPException(status_code=404, detail="No price history found for this product")
-
-        return rows
+        return results
 
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

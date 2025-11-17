@@ -1,4 +1,4 @@
-# src/tests/test_amazon_scraper_all.py
+# src/tests/test_amazon_scraper.py
 import pytest
 from src.scraper import amazon_scraper as amz
 
