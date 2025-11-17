@@ -51,6 +51,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
 
+    env:
+      TESTING: "true"
+
     services:
       mongo:
         image: mongo:6
@@ -99,6 +102,9 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
 
+    env:
+      TESTING: "true"
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -146,14 +152,9 @@ jobs:
 
       - name: Run pylint and enforce threshold
         run: |
-          # run pylint and capture output
           pylint src --output-format=text > pylint-report.txt || true
-
-          # extract numeric score (works with typical pylint "Your code has been rated at X/10")
           SCORE=$(grep -oP "rated at\s+\K[0-9]+(\.[0-9]+)?(?=/10)" pylint-report.txt || echo "0")
           echo "Detected Pylint score: $SCORE"
-
-          # fail if score < 7.5
           python -c "import sys; s=float('${SCORE}'); print('Pylint score:', s); sys.exit(1 if s < 7.5 else 0)"
 
       - name: Upload pylint report
@@ -183,7 +184,6 @@ jobs:
       - name: Run Bandit and fail on HIGH/CRITICAL
         run: |
           bandit -r src -f json -o bandit-report.json || true
-          # use Python single-line check (no heredoc). exit 1 if HIGH/CRITICAL found.
           python -c "import json,sys; d=json.load(open('bandit-report.json')); issues=[i for i in d.get('results',[]) if i.get('issue_severity','').upper() in ('HIGH','CRITICAL')]; sys.exit(1 if issues else 0)"
 
       - name: Run pip-audit and fail if any results
