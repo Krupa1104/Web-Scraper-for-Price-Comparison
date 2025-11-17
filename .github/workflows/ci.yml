@@ -28,23 +28,37 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # ------------------ TEST + COVERAGE ------------------
       - name: Run tests with coverage
         run: pytest --maxfail=1 --disable-warnings --cov=src --cov-report=xml --cov-report=html
 
-      - name: Lint check
-        run: pylint src --exit-zero
+      # ------------------ LINT ------------------
+      - name: Run pylint and save report
+        run: |
+          pylint src > lint-report.txt || true
 
-      - name: Package artifact
-        run: zip -r deploy.zip src/ README.md pytest.ini requirements.txt
+      - name: Upload lint report
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: lint-report.txt
 
-      - name: Upload deploy artifact
+      
+      # ------------------ DEPLOY ARTIFACT ------------------
+      - name: Package deployment artifact
+        run: |
+          mkdir deploy
+          cp -r src deploy/
+          cp README.md deploy/
+          cp requirements.txt deploy/
+          cp pytest.ini deploy/
+          cp -r htmlcov deploy/coverage-html/
+          cp lint-report.txt deploy/
+          
+          zip -r deploy.zip deploy/
+
+      - name: Upload deployment artifact
         uses: actions/upload-artifact@v4
         with:
           name: deploy-package
           path: deploy.zip
-
-      - name: Upload coverage report
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: htmlcov/
