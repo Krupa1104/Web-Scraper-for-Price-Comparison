@@ -148,18 +148,22 @@ jobs:
         run: |
           pylint src > pylint-report.txt || true
           python - <<'PY'
-import re, sys
-txt = open('pylint-report.txt').read()
-m = re.search(r"Your code has been rated at\s+([-+]?\d*\.\d+|\d+)/10", txt)
-if not m:
-    print("Could not find pylint score.")
-    sys.exit(2)
-score = float(m.group(1))
-print(f"Pylint score: {score}/10")
-if score < 7.5:
-    print("Pylint score below threshold. Failing.")
-    sys.exit(1)
-PY
+   
+           run: |
+          pylint src > pylint-report.txt || true
+          python - <<'PY'
+          import re, sys
+          txt = open('pylint-report.txt').read()
+          m = re.search(r"Your code has been rated at\s+([-+]?\d*\.\d+|\d+)/10", txt)
+          if not m:
+              print("Could not find pylint score.")
+              sys.exit(2)
+          score = float(m.group(1))
+          print(f"Pylint score: {score}/10")
+          if score < 7.5:
+              print("Pylint score below threshold. Failing.")
+              sys.exit(1)
+          PY
 
       - name: Upload pylint report
         uses: actions/upload-artifact@v4
@@ -189,27 +193,27 @@ PY
         run: |
           bandit -r src -f json -o bandit-report.json || true
           python - <<'PY'
-import json, sys
-data = json.load(open('bandit-report.json'))
-issues = data.get('results', [])
-high = [i for i in issues if i.get("issue_severity","").upper() in ("HIGH","CRITICAL")]
-if high:
-    print(f"Bandit HIGH/CRITICAL issues: {len(high)}. Failing.")
-    sys.exit(1)
-print("No HIGH/CRITICAL issues from Bandit.")
-PY
+          import json, sys
+          data = json.load(open('bandit-report.json'))
+          issues = data.get('results', [])
+          high = [i for i in issues if i.get("issue_severity","").upper() in ("HIGH","CRITICAL")]
+          if high:
+              print(f"Bandit HIGH/CRITICAL issues: {len(high)}. Failing.")
+              sys.exit(1)
+          print("No HIGH/CRITICAL issues from Bandit.")
+          PY
 
       - name: Run pip-audit
         run: |
           pip-audit -r requirements.txt --format=json > pip-audit-report.json || true
           python - <<'PY'
-import json, sys
-data = json.load(open('pip-audit-report.json'))
-if isinstance(data, list) and len(data) > 0:
-    print(f"pip-audit found {len(data)} vulnerabilities. Failing.")
-    sys.exit(1)
-print("pip-audit found no vulnerabilities.")
-PY
+          import json, sys
+          data = json.load(open('pip-audit-report.json'))
+          if isinstance(data, list) and len(data) > 0:
+              print(f"pip-audit found {len(data)} vulnerabilities. Failing.")
+              sys.exit(1)
+          print("pip-audit found no vulnerabilities.")
+          PY
 
       - name: Upload security reports
         uses: actions/upload-artifact@v4
@@ -255,5 +259,5 @@ PY
         uses: actions/upload-artifact@v4
         with:
           name: deployment-package
-          path: deployment-package-*.zip
+          path: "deployment-package-*.zip"
           retention-days: 30
