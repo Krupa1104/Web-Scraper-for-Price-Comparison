@@ -3,6 +3,8 @@ name: CI Pipeline
 on: [push, pull_request]
 
 jobs:
+
+  # ---------------------- BUILD STAGE ----------------------
   build:
     runs-on: ubuntu-latest
 
@@ -26,33 +28,126 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install bandit pip-audit
+
+
+  # ---------------------- TEST STAGE ----------------------
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # ------------------ TEST + COVERAGE ------------------
-      - name: Run tests with coverage
-        run: pytest --maxfail=1 --disable-warnings --cov=src --cov-report=xml --cov-report=html
-      
-      - name: Upload coverage report
+      - name: Run Tests
+        run: pytest -v --maxfail=1 --disable-warnings
+
+
+  # ---------------------- COVERAGE STAGE ----------------------
+  coverage:
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate Coverage
+        run: pytest --cov=src --cov-report=xml --cov-report=html
+
+      - name: Upload Coverage Report
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: htmlcov/**
+          path: htmlcov/
 
 
-      # ------------------ LINT ------------------
-      - name: Run pylint and save report
-        run: |
-          pylint src > lint-report.txt || true
+  # ---------------------- LINT STAGE ----------------------
+  lint:
+    needs: coverage
+    runs-on: ubuntu-latest
 
-      - name: Upload lint report
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Pylint
+        run: pylint src > lint-report.txt || true
+
+      - name: Upload Lint Report
         uses: actions/upload-artifact@v4
         with:
           name: lint-report
           path: lint-report.txt
 
-      
-      # ------------------ DEPLOY ARTIFACT ------------------
-      - name: Package deployment artifact
+
+  # ---------------------- SECURITY STAGE ----------------------
+  security:
+    needs: lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install bandit pip-audit
+
+      - name: Bandit Security Scan
+        run: bandit -r src -f json -o bandit-report.json || true
+
+      - name: Upload Bandit Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-bandit
+          path: bandit-report.json
+
+      - name: Dependency Vulnerability Scan (pip-audit)
+        run: pip-audit -r requirements.txt --format=json > pip-audit-report.json || true
+
+      - name: Upload pip-audit Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-pip-audit
+          path: pip-audit-report.json
+
+
+  # ---------------------- DEPLOY ARTIFACT STAGE ----------------------
+  deploy:
+    needs: security
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create Deployment Package
         run: |
           mkdir deploy
           cp -r src deploy/
@@ -61,10 +156,11 @@ jobs:
           cp pytest.ini deploy/
           cp -r htmlcov deploy/coverage-html/
           cp lint-report.txt deploy/
-          
+          cp bandit-report.json deploy/
+          cp pip-audit-report.json deploy/
           zip -r deploy.zip deploy/
 
-      - name: Upload deployment artifact
+      - name: Upload Deployment Artifact
         uses: actions/upload-artifact@v4
         with:
           name: deploy-package
