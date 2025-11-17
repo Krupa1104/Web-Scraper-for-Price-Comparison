@@ -31,6 +31,13 @@ jobs:
       # ------------------ TEST + COVERAGE ------------------
       - name: Run tests with coverage
         run: pytest --maxfail=1 --disable-warnings --cov=src --cov-report=xml --cov-report=html
+      
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: htmlcov/**
+
 
       # ------------------ LINT ------------------
       - name: Run pylint and save report
