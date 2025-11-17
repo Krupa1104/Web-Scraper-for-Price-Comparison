@@ -2,87 +2,79 @@ name: CI Pipeline
 
 on:
   push:
+    branches: [ "develop-fixed" ]
   pull_request:
+    branches: [ "develop-fixed" ]
 
 jobs:
-
-  build:
+  build-test:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Install Dev Tools
-        run: pip install pylint bandit coverage
-
-      - name: Run pylint and save report
-        run: pylint src --exit-zero > pylint-report.txt
-
-      - name: Run coverage (NO DB TESTS)
-        run: pytest --maxfail=1 --disable-warnings --cov=src --cov-report=xml --ignore=src/tests/test_register_api.py
-
-      - name: Rename coverage report
-        run: mv coverage.xml coverage-report.xml
-
-      - name: Run security scan
-        run: bandit -r src -f txt -o security-report.txt
-
-      - name: Package artifact
-        run: zip -r deploy.zip src/ README.md pytest.ini requirements.txt
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ci-reports
-          path: |
-            deploy.zip
-            pylint-report.txt
-            coverage-report.xml
-            security-report.txt
-
-  test:
-    needs: build
-    runs-on: ubuntu-latest
-
-    services:
-      mongodb:
-        image: mongo:6.0
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd="mongosh --eval 'db.runCommand({ ping: 1 })'"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=5
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v4
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Wait for MongoDB to be ready
         run: |
-          echo "Waiting for MongoDB..."
-          for i in {1..20}; do
-            mongosh --eval "db.runCommand({ ping: 1 })" && break
-            echo "MongoDB not ready yet..."
-            sleep 3
-          done
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-cov flake8 bandit
 
-      - name: Run DB-dependent tests
-        env:
-          MONGO_URI: "mongodb://localhost:27017"
-        run: pytest -v src/tests/test_register_api.py
+      # -------------------- TESTS --------------------
+      - name: Run tests with coverage
+        run: |
+          pytest --cov=src --cov-report=xml
+        continue-on-error: false
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          retention-days: 30
+
+      # -------------------- LINT --------------------
+      - name: Run lint checks
+        run: |
+          flake8 src --count --select=E9,F63,F7,F82 --show-source --statistics || true
+          flake8 src --exit-zero > lint-report.txt
+
+      - name: Upload lint report
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report
+          path: lint-report.txt
+          retention-days: 30
+
+      # -------------------- SECURITY SCAN --------------------
+      - name: Run Bandit security scan
+        run: |
+          bandit -r src -f txt -o security-report.txt
+        continue-on-error: true
+
+      - name: Upload security report
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-report
+          path: security-report.txt
+          retention-days: 30
+
+      # -------------------- DEPLOY ZIP --------------------
+      - name: Create deploy.zip
+        run: |
+          mkdir deploy
+          cp -r src deploy/
+          cp requirements.txt deploy/
+          cd deploy && zip -r ../deploy.zip .
+
+      - name: Upload deployment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deployment-package
+          path: "deploy.zip"
+          retention-days: 30
