@@ -6,38 +6,27 @@ from bson.objectid import ObjectId
 import os
 
 # ==========================================================
-# 🔥 MONGODB ATLAS CONNECTION (PRIMARY)
+# 🔥 MONGODB CONNECTION (CI-SAFE)
 # ==========================================================
 
-# Put your Atlas URI here
-ATLAS_URI = os.getenv(
-    "ATLAS_URI",
-    "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net/price_compare_db?retryWrites=true&w=majority&appName=Cluster0"
-)
+# In GitHub Actions tests → Force local MongoDB (service)
+if os.getenv("GITHUB_ACTIONS") == "true":
+    MONGO_URI = "mongodb://127.0.0.1:27017/"
+else:
+    # Local/Prod → use Atlas OR fallback
+    MONGO_URI = os.getenv(
+        "ATLAS_URI",
+        "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net/price_compare_db?retryWrites=true&w=majority&appName=Cluster0"
+    )
 
 DB_NAME = "price_compare_db"
 
+# Always simple, fast connect (NO WAITING)
 try:
-    # Try connecting to Atlas
-    client = MongoClient(ATLAS_URI, serverSelectionTimeoutMS=5000)
-    client.server_info()  # forces connection
-    print("Connected to MongoDB Atlas successfully")
-except Exception as atlas_error:
-    print("⚠️ Atlas connection failed, falling back to LOCAL MongoDB...")
-
-    # ==========================================================
-    # ⚠️ OPTIONAL LOCAL FALLBACK (only used if Atlas fails)
-    # ==========================================================
-    LOCAL_URI = "mongodb://127.0.0.1:27017/"
-    try:
-        client = MongoClient(LOCAL_URI)
-        client.server_info()
-        print("Connected to LOCAL MongoDB successfully")
-    except Exception as local_err:
-        raise RuntimeError(
-            f"❌ Cannot connect to Atlas or Local MongoDB.\n"
-            f"Atlas error: {atlas_error}\nLocal error: {local_err}"
-        )
+    client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=2000)
+except Exception:
+    # tiny fallback, but still fast and test-friendly
+    client = MongoClient("mongodb://127.0.0.1:27017/")
 
 # ==========================================================
 # DATABASE + COLLECTIONS
