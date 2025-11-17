@@ -141,25 +141,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install pylint
         run: pip install pylint
 
-      - name: Run pylint
+      - name: Run pylint and enforce threshold
         run: |
+          # run pylint and capture output
           pylint src --output-format=text > pylint-report.txt || true
-          python - <<'PY'
-import re, sys
-txt = open('pylint-report.txt').read()
-m = re.search(r"Your code has been rated at\s+([-+]?\d*\.\d+|\d+)/10", txt)
-if not m:
-    print("Could not find pylint score.")
-    sys.exit(2)
-score = float(m.group(1))
-print(f"Pylint score: {score}/10")
-if score < 7.5:
-    print("Pylint score below threshold. Failing.")
-    sys.exit(1)
 
+          # extract numeric score (works with typical pylint "Your code has been rated at X/10")
+          SCORE=$(grep -oP "rated at\s+\K[0-9]+(\.[0-9]+)?(?=/10)" pylint-report.txt || echo "0")
+          echo "Detected Pylint score: $SCORE"
+
+          # fail if score < 7.5
+          python -c "import sys; s=float('${SCORE}'); print('Pylint score:', s); sys.exit(1 if s < 7.5 else 0)"
 
       - name: Upload pylint report
         uses: actions/upload-artifact@v4
@@ -185,33 +180,16 @@ if score < 7.5:
       - name: Install tools
         run: pip install bandit pip-audit
 
-      - name: Run Bandit
+      - name: Run Bandit and fail on HIGH/CRITICAL
         run: |
           bandit -r src -f json -o bandit-report.json || true
-          python - <<'PY'
-import json, sys
-data = json.load(open('bandit-report.json'))
-high = [
-    i for i in data.get("results", [])
-    if i.get("issue_severity", "").upper() in ("HIGH", "CRITICAL")
-]
-if high:
-    print("Bandit found HIGH/CRITICAL issues. Failing.")
-    sys.exit(1)
-print("No HIGH/CRITICAL Bandit issues.")
-PY
+          # use Python single-line check (no heredoc). exit 1 if HIGH/CRITICAL found.
+          python -c "import json,sys; d=json.load(open('bandit-report.json')); issues=[i for i in d.get('results',[]) if i.get('issue_severity','').upper() in ('HIGH','CRITICAL')]; sys.exit(1 if issues else 0)"
 
-      - name: Run pip-audit
+      - name: Run pip-audit and fail if any results
         run: |
           pip-audit -r requirements.txt --format=json > pip-audit-report.json || true
-          python - <<'PY'
-import json, sys
-data = json.load(open('pip-audit-report.json'))
-if isinstance(data, list) and len(data) > 0:
-    print("pip-audit found vulnerabilities. Failing.")
-    sys.exit(1)
-print("pip-audit clean.")
-
+          python -c "import json,sys; d=json.load(open('pip-audit-report.json')); sys.exit(1 if (isinstance(d,list) and len(d)>0) or (isinstance(d,dict) and bool(d)) else 0)"
 
       - name: Upload security reports
         uses: actions/upload-artifact@v4
