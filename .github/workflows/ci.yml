@@ -2,83 +2,258 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ "develop-fixed" ]
   pull_request:
-    branches: [ "develop-fixed" ]
+
+permissions:
+  contents: read
+  actions: write
 
 jobs:
-  build-test:
+
+  build:
+    name: Build & Install
     runs-on: ubuntu-latest
 
     steps:
-      # -------------------- CHECKOUT --------------------
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      # -------------------- PYTHON SETUP --------------------
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v4
         with:
           python-version: "3.12"
 
-      # -------------------- INSTALL DEPENDENCIES --------------------
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-cov flake8 bandit
 
-      # -------------------- TESTS + COVERAGE --------------------
+      - name: Install dev tools
+        run: pip install pytest pytest-cov coverage pylint bandit pip-audit
+
+      - name: Upload build artifact marker
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-complete
+          path: requirements.txt
+
+
+  test:
+    name: Test (unit/integration/system)
+    needs: build
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:6.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd="mongosh --eval 'db.runCommand({ ping: 1 })'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Wait for MongoDB to be ready
+        run: |
+          echo "Waiting for MongoDB..."
+          for i in {1..20}; do
+            mongosh --eval "db.runCommand({ ping: 1 })" && break
+            echo "MongoDB not ready yet..."
+            sleep 3
+          done
+
+      - name: Run tests
+        run: |
+          pytest -v --maxfail=1 --disable-warnings --junitxml=test-results.xml || (echo "pytest failed"; exit 1)
+
+      - name: Upload test results
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results.xml
+
+
+  coverage:
+    name: Coverage (enforce >= 75%)
+    needs: test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
       - name: Run tests with coverage
         run: |
-          pytest --cov=src --cov-report=xml
-        continue-on-error: false
+          coverage run -m pytest --maxfail=1 --disable-warnings
+          coverage xml -o coverage.xml
+          coverage html -d htmlcov
+          coverage report --fail-under=75
 
-      - name: Upload coverage report
+      - name: Upload coverage artifacts
         uses: actions/upload-artifact@v4
         with:
           name: coverage-report
-          path: coverage.xml
-          retention-days: 30
+          path: |
+            coverage.xml
+            htmlcov/
 
-      # -------------------- LINT --------------------
-      - name: Run lint checks
+
+  lint:
+    name: Lint (pylint, enforce >= 7.5)
+    needs: coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pylint
         run: |
-          flake8 src --count --select=E9,F63,F7,F82 --show-source --statistics || true
-          flake8 src --exit-zero > lint-report.txt
+          pylint src > pylint-report.txt || true
+          python - <<'PY'
+import re, sys
+txt = open('pylint-report.txt').read()
+m = re.search(r"Your code has been rated at\s+([-+]?\d*\.\d+|\d+)/10", txt)
+if not m:
+    print("Could not find pylint score.")
+    sys.exit(2)
+score = float(m.group(1))
+print(f"Pylint score: {score}/10")
+if score < 7.5:
+    print("Pylint score below threshold. Failing.")
+    sys.exit(1)
+PY
 
-      - name: Upload lint report
+      - name: Upload pylint report
         uses: actions/upload-artifact@v4
         with:
           name: lint-report
-          path: lint-report.txt
-          retention-days: 30
+          path: pylint-report.txt
 
-      # -------------------- SECURITY SCAN --------------------
-      - name: Run Bandit (High severity only)
+
+  security:
+    name: Security Scans (Bandit + pip-audit)
+    needs: lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: "3.12"
+
+      - name: Install security tools
+        run: pip install bandit pip-audit
+
+      - name: Run Bandit
         run: |
-          bandit -r src --severity-level high -f txt -o security-report.txt || true
-        continue-on-error: true
+          bandit -r src -f json -o bandit-report.json || true
+          python - <<'PY'
+import json, sys
+data = json.load(open('bandit-report.json'))
+issues = data.get('results', [])
+high = [i for i in issues if i.get("issue_severity","").upper() in ("HIGH","CRITICAL")]
+if high:
+    print(f"Bandit HIGH/CRITICAL issues: {len(high)}. Failing.")
+    sys.exit(1)
+print("No HIGH/CRITICAL issues from Bandit.")
+PY
 
-      - name: Upload security report
+      - name: Run pip-audit
+        run: |
+          pip-audit -r requirements.txt --format=json > pip-audit-report.json || true
+          python - <<'PY'
+import json, sys
+data = json.load(open('pip-audit-report.json'))
+if isinstance(data, list) and len(data) > 0:
+    print(f"pip-audit found {len(data)} vulnerabilities. Failing.")
+    sys.exit(1)
+print("pip-audit found no vulnerabilities.")
+PY
+
+      - name: Upload security reports
         uses: actions/upload-artifact@v4
         with:
-          name: security-report
-          path: security-report.txt
-          retention-days: 30
+          name: security-reports
+          path: |
+            bandit-report.json
+            pip-audit-report.json
 
-      # -------------------- DEPLOY ZIP --------------------
-      - name: Create deploy.zip
+
+  deploy:
+    name: Deploy Artifact
+    needs: [build, test, coverage, lint, security]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+
+      - name: Create deployment package
         run: |
-          mkdir deploy
-          cp -r src deploy/
-          cp requirements.txt deploy/
-          cp -r .github deploy/ || true
-          cd deploy && zip -r ../deploy.zip .
+          mkdir -p deployment
+          cp -r src deployment/src
+          cp README.md deployment/
+          cp requirements.txt deployment/
+          mkdir -p deployment/reports
+          cp -r artifacts/htmlcov deployment/reports/htmlcov || true
+          cp artifacts/coverage.xml deployment/reports/coverage.xml || true
+          cp artifacts/test-results.xml deployment/reports/test-results.xml || true
+          cp artifacts/pylint-report.txt deployment/reports/pylint-report.txt || true
+          cp artifacts/bandit-report.json deployment/reports/bandit-report.json || true
+          cp artifacts/pip-audit-report.json deployment/reports/pip-audit-report.json || true
+          ZIPNAME=deployment-package-$(date +%Y%m%d).zip
+          cd deployment && zip -r ../${ZIPNAME} .
+          echo "Created ${ZIPNAME}"
 
       - name: Upload deployment artifact
         uses: actions/upload-artifact@v4
         with:
           name: deployment-package
-          path: deploy.zip
+          path: deployment-package-*.zip
           retention-days: 30
