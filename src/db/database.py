@@ -1,49 +1,53 @@
 # src/db/database.py
 
-from pymongo import MongoClient, errors
+from pymongo import MongoClient
 from datetime import datetime, timezone
 from bson.objectid import ObjectId
 import os
 
-# ==========================================================
-# 🔥 MONGODB CONNECTION (CI-SAFE)
-# ==========================================================
-
-# In GitHub Actions tests → Force local MongoDB (service)
-if os.getenv("GITHUB_ACTIONS") == "true":
-    MONGO_URI = "mongodb://127.0.0.1:27017/"
-else:
-    # Local/Prod → use Atlas OR fallback
-    MONGO_URI = os.getenv(
-        "ATLAS_URI",
-        "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net/price_compare_db?retryWrites=true&w=majority&appName=Cluster0"
-    )
-
 DB_NAME = "price_compare_db"
 
-# Always simple, fast connect (NO WAITING)
-try:
-    client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=2000)
-except Exception:
-    # tiny fallback, but still fast and test-friendly
-    client = MongoClient("mongodb://127.0.0.1:27017/")
-
 # ==========================================================
-# DATABASE + COLLECTIONS
+# SAFE LAZY CLIENT INITIALIZATION (CI-FRIENDLY)
 # ==========================================================
 
-db_client = client[DB_NAME]
-products_col = db_client["products"]
-price_history_col = db_client["price_history"]
+_client = None  # Global cached client
 
 
-# ==========================================================
-# HELPERS
-# ==========================================================
+def get_client():
+    """Return global MongoDB client, initialize only when first used."""
+    global _client
+    if _client is not None:
+        return _client
+
+    # Detect CI (GitHub Actions)
+    if os.getenv("GITHUB_ACTIONS") == "true":
+        mongo_uri = "mongodb://localhost:27017"
+        _client = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+        return _client
+
+    # Local MongoDB (developer machine)
+    atlas_uri = os.getenv(
+        "ATLAS_URI",
+        "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net"
+    )
+    _client = MongoClient(atlas_uri, serverSelectionTimeoutMS=5000)
+    return _client
+
 
 def get_db_connection():
-    """Return DB reference."""
-    return db_client
+    return get_client()[DB_NAME]
+
+
+# ==========================================================
+# COLLECTION HANDLES (resolved only when used)
+# ==========================================================
+
+def products():
+    return get_db_connection()["products"]
+
+def price_history():
+    return get_db_connection()["price_history"]
 
 
 # ==========================================================
@@ -51,33 +55,28 @@ def get_db_connection():
 # ==========================================================
 
 def get_by_url(url: str):
-    """Return product by URL (to prevent duplicate registration)."""
-    return products_col.find_one({"url": url})
+    return products().find_one({"url": url})
 
 
 def insert_product(product_id: str, url: str, source: str, title: str = None):
-    """Insert a new product record."""
-    now = datetime.now(timezone.utc)
     record = {
         "_id": ObjectId(),
         "product_id": product_id,
         "url": url,
         "source": source,
-        "created_at": now,
+        "created_at": datetime.now(timezone.utc),
         "title": title
     }
-    products_col.insert_one(record)
+    products().insert_one(record)
     return record
 
 
 def get_product(product_id: str):
-    """Fetch single product."""
-    return products_col.find_one({"product_id": product_id})
+    return products().find_one({"product_id": product_id})
 
 
 def get_all_products():
-    """Fetch all products."""
-    return list(products_col.find())
+    return list(products().find())
 
 
 # ==========================================================
@@ -85,25 +84,22 @@ def get_all_products():
 # ==========================================================
 
 def insert_price_history(product_id: str, price: float):
-    """Insert price history entry for a product."""
-    now = datetime.now(timezone.utc)
     record = {
         "_id": ObjectId(),
         "product_id": product_id,
         "price": price,
-        "timestamp": now
+        "timestamp": datetime.now(timezone.utc)
     }
-    price_history_col.insert_one(record)
+    price_history().insert_one(record)
     return record
 
 
 def get_price_history(product_id: str, sort="desc", limit=10, offset=0):
-    """Get price history for a product (paginated)."""
-    sort_order = -1 if sort == "desc" else 1
-
+    order = -1 if sort == "desc" else 1
     return (
-        price_history_col.find({"product_id": product_id})
-        .sort("timestamp", sort_order)
+        price_history()
+        .find({"product_id": product_id})
+        .sort("timestamp", order)
         .skip(offset)
         .limit(limit)
     )
