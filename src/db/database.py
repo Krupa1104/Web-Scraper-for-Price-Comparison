@@ -1,53 +1,68 @@
 # src/db/database.py
 
-from pymongo import MongoClient
+from pymongo import MongoClient, errors
 from datetime import datetime, timezone
 from bson.objectid import ObjectId
 import os
 
-DB_NAME = "price_compare_db"
-
 # ==========================================================
-# SAFE LAZY CLIENT INITIALIZATION (CI-FRIENDLY)
+# 🔥 CI OVERRIDE (GitHub Actions)
 # ==========================================================
+# When TESTING=true → use GitHub Actions local MongoDB instantly
+if os.getenv("TESTING") == "true":
+    try:
+        client = MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=2000)
+        client.server_info()
+    except Exception as e:
+        raise RuntimeError(f"❌ CI MongoDB not reachable: {e}")
 
-_client = None  # Global cached client
+else:
+    # ==========================================================
+    # 🔥 MONGODB ATLAS CONNECTION (PRIMARY)
+    # ==========================================================
 
-
-def get_client():
-    """Return global MongoDB client, initialize only when first used."""
-    global _client
-    if _client is not None:
-        return _client
-
-    # Detect CI (GitHub Actions)
-    if os.getenv("GITHUB_ACTIONS") == "true":
-        mongo_uri = "mongodb://localhost:27017"
-        _client = MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
-        return _client
-
-    # Local MongoDB (developer machine)
-    atlas_uri = os.getenv(
+    ATLAS_URI = os.getenv(
         "ATLAS_URI",
-        "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net"
+        "mongodb+srv://kruparjkm_db_user:HW03CF7eBmBLBFxt@cluster0.bdbi1ol.mongodb.net/price_compare_db?retryWrites=true&w=majority&appName=Cluster0"
     )
-    _client = MongoClient(atlas_uri, serverSelectionTimeoutMS=5000)
-    return _client
 
+    DB_NAME = "price_compare_db"
+
+    try:
+        # Try connecting to Atlas
+        client = MongoClient(ATLAS_URI, serverSelectionTimeoutMS=5000)
+        client.server_info()
+    except Exception as atlas_error:
+
+        # ==========================================================
+        # ⚠ OPTIONAL LOCAL FALLBACK
+        # ==========================================================
+        LOCAL_URI = "mongodb://127.0.0.1:27017/"
+        try:
+            client = MongoClient(LOCAL_URI)
+            client.server_info()
+        except Exception as local_err:
+            raise RuntimeError(
+                f"❌ Cannot connect to Atlas or Local MongoDB.\n"
+                f"Atlas error: {atlas_error}\nLocal error: {local_err}"
+            )
+
+# ==========================================================
+# DATABASE + COLLECTIONS
+# ==========================================================
+
+db_client = client["price_compare_db"]
+products_col = db_client["products"]
+price_history_col = db_client["price_history"]
+
+
+# ==========================================================
+# HELPERS
+# ==========================================================
 
 def get_db_connection():
-    return get_client()[DB_NAME]
-
-
-# ==========================================================
-# COLLECTION HANDLES (resolved only when used)
-# ==========================================================
-
-def products():
-    return get_db_connection()["products"]
-
-def price_history():
-    return get_db_connection()["price_history"]
+    """Return DB reference."""
+    return db_client
 
 
 # ==========================================================
@@ -55,28 +70,33 @@ def price_history():
 # ==========================================================
 
 def get_by_url(url: str):
-    return products().find_one({"url": url})
+    """Return product by URL (to prevent duplicate registration)."""
+    return products_col.find_one({"url": url})
 
 
 def insert_product(product_id: str, url: str, source: str, title: str = None):
+    """Insert a new product record."""
+    now = datetime.now(timezone.utc)
     record = {
         "_id": ObjectId(),
         "product_id": product_id,
         "url": url,
         "source": source,
-        "created_at": datetime.now(timezone.utc),
+        "created_at": now,
         "title": title
     }
-    products().insert_one(record)
+    products_col.insert_one(record)
     return record
 
 
 def get_product(product_id: str):
-    return products().find_one({"product_id": product_id})
+    """Fetch single product."""
+    return products_col.find_one({"product_id": product_id})
 
 
 def get_all_products():
-    return list(products().find())
+    """Fetch all products."""
+    return list(products_col.find())
 
 
 # ==========================================================
@@ -84,22 +104,25 @@ def get_all_products():
 # ==========================================================
 
 def insert_price_history(product_id: str, price: float):
+    """Insert price history entry for a product."""
+    now = datetime.now(timezone.utc)
     record = {
         "_id": ObjectId(),
         "product_id": product_id,
         "price": price,
-        "timestamp": datetime.now(timezone.utc)
+        "timestamp": now
     }
-    price_history().insert_one(record)
+    price_history_col.insert_one(record)
     return record
 
 
 def get_price_history(product_id: str, sort="desc", limit=10, offset=0):
-    order = -1 if sort == "desc" else 1
+    """Get price history for a product (paginated)."""
+    sort_order = -1 if sort == "desc" else 1
+
     return (
-        price_history()
-        .find({"product_id": product_id})
-        .sort("timestamp", order)
+        price_history_col.find({"product_id": product_id})
+        .sort("timestamp", sort_order)
         .skip(offset)
         .limit(limit)
     )
