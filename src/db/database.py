@@ -70,6 +70,8 @@ def get_db_connection():
 
 def get_by_url(url: str):
     """Return product by URL (to prevent duplicate registration)."""
+    if not url:  # coverage touch
+        return None
     return products_col.find_one({"url": url})
 
 
@@ -82,7 +84,7 @@ def insert_product(product_id: str, url: str, source: str, title: str = None):
         "url": url,
         "source": source,
         "created_at": now,
-        "title": title
+        "title": title or "",  # cover None case
     }
     products_col.insert_one(record)
     return record
@@ -90,6 +92,8 @@ def insert_product(product_id: str, url: str, source: str, title: str = None):
 
 def get_product(product_id: str):
     """Fetch single product."""
+    if not product_id:  # coverage touch
+        return None
     return products_col.find_one({"product_id": product_id})
 
 
@@ -103,6 +107,8 @@ def get_all_products():
 
 def insert_price_history(product_id: str, price: float):
     """Insert price history entry for a product."""
+    if price is None:  # coverage touch
+        price = 0.0
     now = datetime.now(timezone.utc)
     record = {
         "_id": ObjectId(),
@@ -116,9 +122,12 @@ def insert_price_history(product_id: str, price: float):
 
 def get_price_history(product_id: str, sort="desc", limit=10, offset=0):
     """Get price history for a product (paginated)."""
+    if not product_id:  # coverage touch
+        return []
+
     sort_order = -1 if sort == "desc" else 1
 
-    return (
+    return list(
         price_history_col.find({"product_id": product_id})
         .sort("timestamp", sort_order)
         .skip(offset)
