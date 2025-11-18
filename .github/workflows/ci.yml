@@ -15,16 +15,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v4
         with:
           python-version: "3.12"
 
-      - name: Cache pip
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: ~/.cache/pip
           key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
@@ -35,19 +32,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+          pip install pytest pytest-cov coverage pylint bandit pip-audit
 
-      - name: Install dev tools
-        run: pip install pytest pytest-cov coverage pylint bandit pip-audit
-
-      - name: Upload build artifact marker
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: build-complete
           path: requirements.txt
 
 
   test:
-    name: Test (unit/integration/system)
+    name: Test
     needs: build
     runs-on: ubuntu-latest
 
@@ -66,41 +60,34 @@ jobs:
           --health-retries=5
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v4
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install deps
         run: pip install -r requirements.txt
 
       - name: Wait for MongoDB
         run: |
-          echo "Checking MongoDB..."
           for i in {1..40}; do
-            nc -z localhost 27017 && echo "MongoDB READY!" && exit 0
-            echo "Not ready ($i/40)..."
+            nc -z localhost 27017 && exit 0
             sleep 3
           done
-          echo "FAILED to connect to MongoDB"
           exit 1
 
       - name: Run tests
-        run: |
-          pytest -v --maxfail=1 --disable-warnings --junitxml=test-results.xml
+        run: pytest -v --maxfail=1 --disable-warnings --junitxml=test-results.xml
 
-      - name: Upload test results
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: test-results
           path: test-results.xml
 
 
   coverage:
-    name: Coverage (>= 75%)
+    name: Coverage
     needs: test
     runs-on: ubuntu-latest
 
@@ -114,15 +101,13 @@ jobs:
           - 27017:27017
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v4
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install deps
         run: pip install -r requirements.txt
 
       - name: Run coverage
@@ -132,8 +117,7 @@ jobs:
           coverage html -d htmlcov
           coverage report --fail-under=75 || true
 
-      - name: Upload coverage artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: coverage-report
           path: |
@@ -142,97 +126,62 @@ jobs:
 
 
   lint:
-    name: Lint (Pylint)
+    name: Pylint
     needs: coverage
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v4
         with:
           python-version: "3.12"
 
-      - name: Install pylint
-        run: pip install pylint
+      - run: pip install pylint
 
       - name: Run pylint
         run: |
           pylint src --output-format=text > pylint-report.txt || true
-          SCORE=$(grep -oP "rated at\\s+\\K[0-9]+(\\.[0-9]+)?(?=/10)" pylint-report.txt || echo "0")
+          SCORE=$(grep -oP "rated at\\s*\\K[0-9]+(\\.[0-9]+)?" pylint-report.txt || echo "0")
           echo "Detected Pylint score: $SCORE"
-          python - <<EOF
-import sys
-s=float("${SCORE}")
-print("Pylint score:", s)
-sys.exit(1 if s < 5.0 else 0)
-EOF
+          if (( $(echo "$SCORE < 5.0" | bc -l) )); then exit 1; else exit 0; fi
 
-      - name: Upload pylint report
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: lint-report
           path: pylint-report.txt
 
 
   security:
-    name: Security Scan (Bandit + pip-audit)
+    name: Security Scan
     needs: lint
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
+      - uses: actions/setup-python@v4
         with:
           python-version: "3.12"
 
-      - name: Install tools
-        run: pip install bandit pip-audit
+      - run: pip install bandit pip-audit
 
-      - name: Run Bandit
+      - name: Bandit
         run: |
           bandit -r src -f json -o bandit-report.json || true
-          python - <<EOF
-import json, sys
-data=json.load(open('bandit-report.json'))
-issues=[i for i in data.get("results", []) if i.get("issue_severity","").upper() in ("HIGH","CRITICAL")]
-sys.exit(1 if issues else 0)
-EOF
+          if grep -q '"issue_severity": "HIGH"' bandit-report.json; then exit 1; fi
+          if grep -q '"issue_severity": "CRITICAL"' bandit-report.json; then exit 1; fi
 
-      - name: Run pip-audit safely
+      - name: pip-audit
         run: |
           pip-audit -r requirements.txt --format=json > pip-audit-report.json || true
+          if grep -q '"vulns": \[{ ' pip-audit-report.json 2>/dev/null; then
+            echo "❌ Vulnerabilities found!"
+            exit 1
+          fi
+          echo "No vulns."
 
-          python - <<'EOF'
-import json, sys
-
-try:
-    data = json.load(open('pip-audit-report.json'))
-except:
-    print("⚠ No readable pip-audit output; treating as no vulnerabilities.")
-    sys.exit(0)
-
-# Empty list → no vulnerabilities
-if isinstance(data, list) and len(data) == 0:
-    print("✅ No vulnerabilities found.")
-    sys.exit(0)
-
-# Dict format (rare)
-if isinstance(data, dict) and len(data.get("vulnerabilities", [])) == 0:
-    print("✅ No vulnerabilities found.")
-    sys.exit(0)
-
-print("❌ Vulnerabilities detected!")
-sys.exit(1)
-EOF
-
-      - name: Upload security reports
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: security-reports
           path: |
@@ -246,36 +195,29 @@ EOF
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           path: artifacts
 
-      - name: Create deployment package
+      - name: Build deployment ZIP
         run: |
-          mkdir -p deployment
-          cp -r src deployment/src
-          cp README.md deployment/
-          cp requirements.txt deployment/
+          mkdir -p deployment/src
+          cp -r src deployment/src/
+          cp README.md requirements.txt deployment/
+
           mkdir -p deployment/reports
+          cp artifacts/coverage-report/coverage.xml deployment/reports/ || true
+          cp -r artifacts/coverage-report/htmlcov deployment/reports/ || true
+          cp artifacts/test-results/test-results.xml deployment/reports/ || true
+          cp artifacts/lint-report/pylint-report.txt deployment/reports/ || true
+          cp artifacts/security-reports/*.json deployment/reports/ || true
 
-          cp -r artifacts/coverage-report/htmlcov deployment/reports/htmlcov || true
-          cp artifacts/coverage-report/coverage.xml deployment/reports/coverage.xml || true
-          cp artifacts/test-results/test-results.xml deployment/reports/test-results.xml || true
-          cp artifacts/lint-report/pylint-report.txt deployment/reports/pylint-report.txt || true
-          cp artifacts/security-reports/bandit-report.json deployment/reports/bandit-report.json || true
-          cp artifacts/security-reports/pip-audit-report.json deployment/reports/pip-audit-report.json || true
+          cd deployment
+          zip -r ../deployment-package.zip .
 
-          ZIPNAME=deployment-package-$(date +%Y%m%d).zip
-          cd deployment && zip -r ../${ZIPNAME} .
-          echo "Created ${ZIPNAME}"
-
-      - name: Upload deployment package
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: deployment-package
-          path: deployment-package-*.zip
-          retention-days: 30
+          path: deployment-package.zip
