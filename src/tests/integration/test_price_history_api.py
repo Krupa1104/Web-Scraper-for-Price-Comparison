@@ -1,22 +1,15 @@
-# tests/integration/test_price_history_api.py
-
 from fastapi.testclient import TestClient
 from fastapi import FastAPI
 from datetime import datetime, timezone
-
-from src.api.price_history_api import router
 import pytest
 
+import src.api.price_history_api as ph_api
 
 app = FastAPI()
-app.include_router(router)
+app.include_router(ph_api.router)
 client = TestClient(app)
 
-
 def test_price_history_pagination_sorting(monkeypatch):
-    """
-    Mock MongoDB collection for integration test.
-    """
 
     mock_data = [
         {"price": 599.99, "timestamp": datetime(2025, 11, 7, tzinfo=timezone.utc)},
@@ -26,22 +19,20 @@ def test_price_history_pagination_sorting(monkeypatch):
     class MockCollection:
         def find(self, query):
             return self
-
-        def sort(self, field, order):
+        def sort(self, *a, **k):
             return self
-
-        def skip(self, value):
+        def skip(self, *a, **k):
             return self
-
-        def limit(self, value):
+        def limit(self, *a, **k):
             return mock_data
 
-    monkeypatch.setattr("src.api.price_history_api.price_history_col", MockCollection())
+    # MUST patch the imported symbol used inside the module
+    monkeypatch.setattr(ph_api, "price_history_col", MockCollection())
 
-    response = client.get("/price-history/", params={"product_id": "p1"})
-    assert response.status_code == 200
-
-    data = response.json()
+    r = client.get("/price-history/", params={"product_id": "p1"})
+    assert r.status_code == 200
+    
+    data = r.json()
     assert len(data) == 2
     assert "price" in data[0]
     assert "timestamp" in data[0]
