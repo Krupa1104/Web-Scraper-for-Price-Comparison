@@ -88,8 +88,6 @@ jobs:
           echo "MongoDB FAILED to start!"
           exit 1
 
-
-
       - name: Run tests
         run: |
           pytest -v --maxfail=1 --disable-warnings --junitxml=test-results.xml
@@ -128,7 +126,6 @@ jobs:
           coverage html -d htmlcov
           coverage report --fail-under=75 || true
 
-
       - name: Upload coverage artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -158,7 +155,7 @@ jobs:
       - name: Run pylint and enforce threshold
         run: |
           pylint src --output-format=text > pylint-report.txt || true
-          SCORE=$(grep -oP "rated at\s+\K[0-9]+(\.[0-9]+)?(?=/10)" pylint-report.txt || echo "0")
+          SCORE=$(grep -oP "rated at\\s+\\K[0-9]+(\\.[0-9]+)?(?=/10)" pylint-report.txt || echo "0")
           echo "Detected Pylint score: $SCORE"
           python -c "import sys; s=float('${SCORE}'); print('Pylint score:', s); sys.exit(1 if s < 7.5 else 0)"
 
