@@ -34,6 +34,9 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-cov coverage pylint bandit pip-audit
 
+      - name: Install Playwright browsers
+        run: playwright install --with-deps
+
       - uses: actions/upload-artifact@v4
         with:
           name: build-complete
@@ -68,6 +71,9 @@ jobs:
 
       - name: Install deps
         run: pip install -r requirements.txt
+
+      - name: Install Playwright browsers
+        run: playwright install --with-deps
 
       - name: Wait for MongoDB
         run: |
@@ -110,6 +116,9 @@ jobs:
       - name: Install deps
         run: pip install -r requirements.txt
 
+      - name: Install Playwright browsers
+        run: playwright install --with-deps
+
       - name: Run coverage
         run: |
           coverage run -m pytest
@@ -137,7 +146,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install pylint
+      - name: Install full deps for lint
+        run: |
+          pip install -r requirements.txt
+          pip install pylint
 
       - name: Run pylint
         run: |
@@ -183,7 +195,7 @@ jobs:
             echo "❌ Vulnerabilities found!"
             exit 1
           fi
-          echo "No vulns."
+          echo "No vulnerabilities found"
 
       - uses: actions/upload-artifact@v4
         with:
