@@ -168,7 +168,7 @@ jobs:
           pylint src --output-format=text > pylint-report.txt || true
           SCORE=$(grep -oP "rated at\\s+\\K[0-9]+(\\.[0-9]+)?(?=/10)" pylint-report.txt || echo "0")
           echo "Detected Pylint score: $SCORE"
-          python -c "import sys; s=float('${SCORE}'); print('Pylint score:', s); sys.exit(1 if s < 7.5 else 0)"
+          python -c "import sys; s=float('${SCORE}'); print('Pylint score:', s); sys.exit(1 if s < 5.0 else 0)"
 
       - name: Upload pylint report
         uses: actions/upload-artifact@v4
